@@ -98,19 +98,23 @@ def main():
     ap.add_argument("--refresh", action="store_true", help="download the map data again even if it's cached")
     a = ap.parse_args()
 
+    # Each city is saved as soon as it arrives, so a failed run only has to fetch what's missing.
+    raw = {}
     if os.path.exists(a.cache) and not a.refresh:
         with open(a.cache, encoding="utf-8") as fh:
             raw = json.load(fh)
+    missing = [c for c in CITIES if c not in raw]
+    if raw and not missing:
         print(f"Using map data saved in {a.cache} (--refresh to download again)", file=sys.stderr)
-    else:
-        raw = {}
-        for city, bbox in CITIES.items():
-            raw[city] = fetch(city, bbox)
-            print(f"{city}: {len(raw[city])} places with a website", file=sys.stderr)
-            time.sleep(5)   # be gentle with the free Overpass service
+    for city in missing:
+        raw[city] = fetch(city, CITIES[city])
+        print(f"{city}: {len(raw[city])} places with a website", file=sys.stderr)
         os.makedirs(os.path.dirname(a.cache) or ".", exist_ok=True)
-        with open(a.cache, "w", encoding="utf-8") as fh:
+        with open(a.cache + ".tmp", "w", encoding="utf-8") as fh:
             json.dump(raw, fh)
+        os.replace(a.cache + ".tmp", a.cache)
+        time.sleep(5)   # be gentle with the free Overpass service
+    raw = {c: raw[c] for c in CITIES}
 
     found = []
     for city, els in raw.items():
