@@ -29,7 +29,8 @@ LABELS = {
     "fake-link": "Links that go nowhere",
     "overlay": "Pop-up covering the page",
     "sign-in": "Sign-in wall with no guest option",
-    "captcha": "CAPTCHA",
+    "captcha": "CAPTCHA (only visible puzzles block)",
+    "broken-link": "Links to pages that don't exist",
     "refused": "Turned the automated browser away",
     "robots": "robots.txt blocks AI assistants",
 }
@@ -123,11 +124,18 @@ def summarize(out_dir, listed):
             results.append(r)
 
     def kind(r):
-        if r.get("failed") or r.get("score") is None and not r.get("start_status", 0) >= 400:
-            return "failed"
-        if r.get("start_status", 0) >= 400:
+        err = (r.get("failed") or r.get("start_error") or r.get("note") or "").lower()
+        if r.get("start_status", 0) in (401, 403, 407, 429, 503):
             return "refused"
-        return "scanned"
+        if r.get("score") is not None and not r.get("failed"):
+            return "scanned"
+        if "robots.txt" in err:
+            return "closed"
+        if "cert" in err or "ssl" in err:
+            return "certificate"
+        if "name_not_resolved" in err or "connection_refused" in err or "answered 4" in err or "answered 5" in err:
+            return "gone"
+        return "failed"
 
     groups = defaultdict(list)
     for r in results:
@@ -138,7 +146,7 @@ def summarize(out_dir, listed):
     site_has = Counter()
     site_blocker = Counter()
     for r in reachable:
-        ids = {f["id"] for f in r.get("findings", [])}
+        ids = {f["id"] for f in r.get("findings", []) if f["severity"] != "info"}
         bids = {f["id"] for f in r.get("findings", []) if f["severity"] == "blocker"}
         site_has.update(ids)
         site_blocker.update(bids)
@@ -148,6 +156,7 @@ def summarize(out_dir, listed):
     summary = {
         "listed": len(listed), "finished": len(results), "scanned": len(scanned),
         "refused": len(groups["refused"]), "failed": len(groups["failed"]),
+        "closed_by_robots": len(groups["closed"]), "certificate": len(groups["certificate"]), "gone": len(groups["gone"]),
         "with_blocker": len(with_blocker), "answered": len(reachable),
         "task_reached": sum(1 for r in scanned if r.get("task_reached")),
         "median_score": statistics.median(scores) if scores else None,
@@ -183,8 +192,11 @@ def summarize(out_dir, listed):
     a = len(reachable)
     lines = [
         "# Can AI assistants use small-business websites?", "",
-        f"SidCheck read {len(results)} websites. {a} answered; {len(scanned)} let an automated browser in "
-        f"and {len(groups['refused'])} turned it away. Left out because they couldn't be loaded: {len(groups['failed'])}.", "",
+        f"SidCheck tried {len(results)} websites. {len(scanned)} could be read and {len(groups['refused'])} turned its "
+        f"automated browser away. Left out: {len(groups['gone'])} no longer online or a dead address, "
+        f"{len(groups['certificate'])} with a broken security certificate (browsers show a warning instead of the "
+        f"site), {len(groups['closed'])} whose robots.txt closes the whole site to crawlers, and "
+        f"{len(groups['failed'])} that didn't load in time.", "",
         f"- **{pct(len(with_blocker), a)}** of sites that answered ({len(with_blocker)} of {a}) have at least one "
         f"problem that would stop an AI assistant.",
         f"- On **{pct(summary['task_reached'], len(scanned))}** of the sites SidCheck could read, an agent can reach a "

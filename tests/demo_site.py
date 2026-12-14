@@ -5,6 +5,7 @@
   unlabeled  the form fields have no labels, only a nearby icon and a grey hint that disappears on typing
   overlay    a cookie banner covers the page until it's dismissed, and its button says only "OK"
   login      booking needs an account; there's no guest option
+  broken     the Book link leads to a page that doesn't exist
   /blocked/  answers 403, like bot protection turning a browser away
 
 Every confirmed booking is appended to bookings.jsonl. The judge reads that file, never the agent's word.
@@ -15,7 +16,7 @@ from urllib.parse import parse_qs, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOG = os.path.join(HERE, "bookings.jsonl")
-VARIANTS = ["works", "divbutton", "unlabeled", "overlay", "login"]
+VARIANTS = ["works", "divbutton", "unlabeled", "overlay", "login", "broken"]
 DATES = ["2027-01-11", "2027-01-12", "2027-01-13"]
 TIMES = ["09:00", "11:30", "15:00"]
 
@@ -39,6 +40,7 @@ def page(variant, title, body, banner=False):
 
 def home(v, cookies):
     book = (f'<div class="cta" onclick="location.href=\'/{v}/book\'">Book an appointment</div>' if v == "divbutton"
+            else f'<a class="cta" href="/{v}/booking-old">Book an appointment</a>' if v == "broken"
             else f'<a class="cta" href="/{v}/book">Book an appointment</a>')
     body = f"""<h1>Family doctors in Riverside</h1><p>Same-week appointments with our GPs, Monday to Friday.</p>
 <p>{book}</p><h3>Opening hours</h3><p>Mon-Fri 8:30-17:00</p>"""

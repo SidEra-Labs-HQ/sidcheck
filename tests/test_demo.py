@@ -78,6 +78,13 @@ class DemoSite(unittest.TestCase):
     def test_sign_in_wall_blocks(self):
         self.assertIn("sign-in", self.ids("login", "blocker"))
 
+    def test_dead_book_link_blocks(self):
+        r = scan(f"http://127.0.0.1:{self.port}/broken/", max_pages=4)
+        broken = [f for f in r["findings"] if f["id"] == "broken-link"]
+        self.assertEqual(len(broken), 1)
+        self.assertEqual(broken[0]["severity"], "blocker")
+        self.assertNotIn("refused", {f["id"] for f in r["findings"]})
+
     def test_every_broken_version_scores_lower(self):
         for v in ("divbutton", "unlabeled", "overlay", "login"):
             self.assertLess(self.results[v]["score"], 100, v)
@@ -97,6 +104,12 @@ class Patterns(unittest.TestCase):
         self.assertIn("/basket", unnamed[0]["element"])
         # "Bookcase" isn't a booking action.
         self.assertEqual(r["actions"], [])
+        sev = {f["id"]: f["severity"] for f in r["findings"]}
+        # An invisible reCAPTCHA badge shows no puzzle, so it's only information.
+        self.assertEqual(sev.get("captcha"), "info")
+        # An FAQ question about booking is an accessibility warning, not a blocked Book button.
+        self.assertEqual(sev.get("not-a-button"), "warning")
+        self.assertEqual(r["score"], 90)    # two warnings: the icon-only link and the FAQ heading
 
 
 class Study(unittest.TestCase):
@@ -118,7 +131,7 @@ class Study(unittest.TestCase):
             study([sites, "--out", out, "--pages", "4", "--delay", "0", "--workers", "3"])
             with open(os.path.join(out, "summary.json")) as fh:
                 s = json.load(fh)
-            self.assertEqual((s["listed"], s["scanned"], s["refused"], s["failed"]), (7, 5, 1, 1))
+            self.assertEqual((s["listed"], s["scanned"], s["refused"], s["gone"], s["failed"]), (7, 5, 1, 1, 0))
             # divbutton, overlay and login block; blocked/ is turned away, which also counts
             self.assertEqual(s["with_blocker"], 4)
             self.assertEqual(s["findings"]["refused"]["sites"], 1)

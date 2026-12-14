@@ -49,7 +49,8 @@
     const looksClickable = e.hasAttribute('onclick') || (s.cursor === 'pointer' && !(e.parentElement && getComputedStyle(e.parentElement).cursor === 'pointer'));
     if (!looksClickable || !clean(e.innerText) || e.querySelector(SEMANTIC)) continue;
     const text = clean(e.innerText);
-    add('not-a-button', ACTION.test(text) ? 'blocker' : 'warning', describe(e),
+    const cta = ACTION.test(text) && text.length <= 40 && !text.includes('?') && !/^(how|what|when|where|why|can|do|does|is|are)\b/i.test(text);
+    add('not-a-button', cta ? 'blocker' : 'warning', describe(e),
         `"${short(text, 40)}" looks clickable but it's a <${e.tagName.toLowerCase()}>, not a link or button. Agents that read the page structure can't find or press it. Use <a href> or <button>.`);
   }
 
@@ -108,10 +109,22 @@
     }
   }
 
-  // 6. CAPTCHAs.
-  const captcha = document.querySelector('iframe[src*="recaptcha"],iframe[src*="hcaptcha"],iframe[src*="challenges.cloudflare.com"],.g-recaptcha,.h-captcha,.cf-turnstile,[data-sitekey]');
-  if (captcha) add('captcha', 'blocker', describe(captcha),
-      `This page has a CAPTCHA. AI agents can't (and shouldn't) solve CAPTCHAs, so anything behind it is closed to them. Consider invisible risk scoring, or no CAPTCHA on booking and contact forms.`);
+  // 6. CAPTCHAs. Invisible ones (reCAPTCHA v3 badges, "invisible" widgets) never show a puzzle, so they aren't blockers.
+  const captchas = [...document.querySelectorAll('iframe[src*="recaptcha"],iframe[src*="hcaptcha"],iframe[src*="challenges.cloudflare.com"],' +
+                                                 '.g-recaptcha,.h-captcha,.cf-turnstile,[data-sitekey]')];
+  if (captchas.length) {
+    const invisible = c => /size[=-]invisible/.test(c.src || '') || !!c.closest('.grecaptcha-badge') ||
+                           (c.getAttribute('data-size') || '') === 'invisible' || /invisible/i.test(String(c.className)) ||
+                           !!(c.parentElement && /invisible/i.test(String(c.parentElement.className)));
+    const shown = captchas.filter(c => !invisible(c));
+    const puzzle = shown.find(c => !/turnstile|challenges\.cloudflare/i.test((c.src || '') + ' ' + String(c.className)));
+    if (puzzle) add('captcha', 'blocker', describe(puzzle),
+        `This page shows a CAPTCHA. AI agents can't (and shouldn't) solve CAPTCHAs, so anything behind it is closed to them. Consider an invisible check instead, or none on booking and contact forms.`);
+    else if (shown.length) add('captcha', 'warning', describe(shown[0]),
+        `This page uses Cloudflare Turnstile. It usually passes without a puzzle, but it can stop automated browsers, including AI agents.`);
+    else add('captcha', 'info', describe(captchas[0]),
+        `This page uses an invisible CAPTCHA. It shows no puzzle, so agents usually get through, though some may be scored as bots.`);
+  }
 
   // 7. Sign-in walls.
   if (document.querySelector('input[type=password]')) {

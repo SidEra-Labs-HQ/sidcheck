@@ -89,23 +89,37 @@ def scan(start, max_pages=12, timeout_ms=20000, on_page=None, polite=False, dela
                 pages.append({"url": url, "via": via, "status": 0, "error": str(e).splitlines()[0], "findings": [],
                               "elements": [], "actions": [], "title": "", "text": ""})
                 continue
+            final = urldefrag(tab.url)[0]
+            if pages and any(urldefrag(pg["url"])[0] == final for pg in pages):
+                continue        # a redirect landed on a page already read (like example.com and www.example.com)
+            seen.add(final)
             data.update(url=tab.url, via=via, status=status)
             if not pages:
                 site = tab.url      # follow a redirect to another domain, like brand.com -> brand.co.uk
                 if not same_site(site, start):
                     rp = read_robots(site)
-            if status >= 400:
+            on_task_path = bool(via and ACTION.search(via))
+            if status in (401, 403, 407, 429, 503):
                 data["findings"].insert(0, {"id": "refused", "severity": "blocker", "element": url,
                     "detail": f"The site answered {status} to SidCheck's automated browser, so SidCheck stopped there. "
                               f"Bot protection may be turning away AI agents along with spam bots. If you want "
                               f"assistants to use your site, check your firewall or CDN bot settings."})
-            on_task_path = bool(via and ACTION.search(via))
+            elif status >= 400 and not pages:
+                data["error"] = f"the address answered {status} (page not found or broken)"
+            elif status >= 400:
+                data["findings"].insert(0, {"id": "broken-link", "severity": "blocker" if on_task_path else "warning",
+                    "element": f'"{via}" → {url}',
+                    "detail": f'The link "{via}" leads to a page that answers {status}' +
+                              (" (not found)" if status in (404, 410) else "") +
+                              ". Agents (and people) following it hit a dead end. Fix or remove the link."})
             for f in data["findings"]:
                 if f["id"] == "sign-in" and f["severity"] == "warning" and on_task_path:
                     f["severity"] = "blocker"
             pages.append(data)
             if on_page:
                 on_page(data)
+            if data.get("error"):
+                break           # the address itself is broken: there's nothing to follow
             for el in data["elements"]:
                 h = el.get("href")
                 if not h or SKIP.search(h):
