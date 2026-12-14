@@ -120,7 +120,8 @@
 
   // 6. CAPTCHAs. Invisible ones (reCAPTCHA v3 badges, "invisible" widgets) never show a puzzle, so they aren't blockers.
   const captchas = [...document.querySelectorAll('iframe[src*="recaptcha"],iframe[src*="hcaptcha"],iframe[src*="challenges.cloudflare.com"],' +
-                                                 '.g-recaptcha,.h-captcha,.cf-turnstile,[data-sitekey]')];
+                                                 '.g-recaptcha,.h-captcha,.cf-turnstile,[data-sitekey]')]
+    .filter(c => !/recaptcha\/[^?]*bframe/.test(c.src || ''));   // reCAPTCHA's hidden challenge frame, loaded even when no puzzle shows
   if (captchas.length) {
     // A CAPTCHA bound to a button (class="g-recaptcha" on the submit button) is the invisible kind.
     const invisible = c => /size[=-]invisible/.test(c.src || '') || !!c.closest('.grecaptcha-badge') || c.matches('button,input[type=submit],input[type=button]') ||
