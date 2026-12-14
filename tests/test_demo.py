@@ -6,6 +6,7 @@ import os
 import socket
 import subprocess
 import sys
+import threading
 import time
 import unittest
 
@@ -22,25 +23,24 @@ def free_port():
     return port
 
 
+class Demo:
+    """The demo site, served from a thread in this process. stop() shuts it down."""
+
+    def __init__(self, port):
+        from http.server import ThreadingHTTPServer
+        sys.path.insert(0, HERE)
+        import demo_site
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", port), demo_site.H)
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def stop(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
 def start_demo(port):
-    """Start the demo site and wait until it answers (slow CI machines can take several seconds)."""
-    server = subprocess.Popen([sys.executable, os.path.join(HERE, "demo_site.py"), str(port)],
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    deadline = time.time() + 30
-    last = None
-    while time.time() < deadline:
-        if server.poll() is not None:
-            break
-        try:
-            socket.create_connection(("127.0.0.1", port), 0.5).close()
-            return server
-        except OSError as e:
-            last = e
-            time.sleep(0.2)
-    server.kill()
-    out = server.communicate()[0]
-    raise RuntimeError(f"the demo site didn't start on port {port}: exit={server.returncode} "
-                       f"last error={last!r} output={out[-2000:]!r}")
+    return Demo(port)
 
 
 class DemoSite(unittest.TestCase):
@@ -53,8 +53,7 @@ class DemoSite(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.server.terminate()
-        cls.server.wait()
+        cls.server.stop()
 
     def ids(self, variant, severity=None):
         return {f["id"] for f in self.results[variant]["findings"] if severity in (None, f["severity"])}
@@ -130,8 +129,7 @@ class Study(unittest.TestCase):
             # A second run keeps finished sites instead of scanning them again.
             study([sites, "--out", out, "--pages", "4", "--delay", "0"])
         finally:
-            server.terminate()
-            server.wait()
+            server.stop()
 
 
 class Cli(unittest.TestCase):
@@ -144,8 +142,7 @@ class Cli(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.server.terminate()
-        cls.server.wait()
+        cls.server.stop()
 
     def run_cli(self, *args):
         return subprocess.run([sys.executable, "-m", "sidcheck", *args], capture_output=True, text=True,
