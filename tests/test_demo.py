@@ -22,17 +22,25 @@ def free_port():
     return port
 
 
+def start_demo(port):
+    """Start the demo site and wait until it answers (slow CI machines can take several seconds)."""
+    server = subprocess.Popen([sys.executable, os.path.join(HERE, "demo_site.py"), str(port)])
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        try:
+            socket.create_connection(("127.0.0.1", port), 0.5).close()
+            return server
+        except OSError:
+            time.sleep(0.2)
+    server.kill()
+    raise RuntimeError("the demo site didn't start")
+
+
 class DemoSite(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.port = free_port()
-        cls.server = subprocess.Popen([sys.executable, os.path.join(HERE, "demo_site.py"), str(cls.port)])
-        for _ in range(50):
-            try:
-                socket.create_connection(("127.0.0.1", cls.port), 0.2).close()
-                break
-            except OSError:
-                time.sleep(0.1)
+        cls.server = start_demo(cls.port)
         cls.results = {v: scan(f"http://127.0.0.1:{cls.port}/{v}/", max_pages=6)
                        for v in ("works", "divbutton", "unlabeled", "overlay", "login")}
 
@@ -90,9 +98,8 @@ class Study(unittest.TestCase):
         import json, tempfile
         from sidcheck.study import main as study
         port = free_port()
-        server = subprocess.Popen([sys.executable, os.path.join(HERE, "demo_site.py"), str(port)])
+        server = start_demo(port)
         try:
-            time.sleep(1.5)
             out = tempfile.mkdtemp()
             sites = os.path.join(out, "sites.csv")
             base = f"http://127.0.0.1:{port}"
@@ -126,8 +133,7 @@ class Cli(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.port = free_port()
-        cls.server = subprocess.Popen([sys.executable, os.path.join(HERE, "demo_site.py"), str(cls.port)])
-        time.sleep(1.5)
+        cls.server = start_demo(cls.port)
 
     @classmethod
     def tearDownClass(cls):
