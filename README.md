@@ -2,6 +2,10 @@
 
 **Can AI assistants book, buy and contact on your website?**
 
+[![CI](https://github.com/SidEra-Labs-HQ/sidcheck/actions/workflows/ci.yml/badge.svg)](https://github.com/SidEra-Labs-HQ/sidcheck/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/sidcheck.svg)](https://pypi.org/project/sidcheck/)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 More people now ask an AI assistant to do things for them: "book me a dentist on Tuesday", "order this", "ask the
 plumber for a quote". The assistant opens the business's website and tries. If the site confuses it, it gives up
 quietly and picks someone else. The owner never finds out.
@@ -82,6 +86,18 @@ on the page you can click or fill, each with its name. Then it looks for what's 
 It only reads pages. It never fills in or submits forms, and it doesn't try to get around bot protection: if your
 site turns it away, it says so.
 
+## Limits
+
+SidCheck is an early prototype (v0.1). Be aware that:
+
+- It reads pages; it doesn't book or buy. Some problems only show up when a real agent tries the task.
+- It follows links and buttons, so a booking flow inside a script-only widget may not be reached.
+- It flags patterns that commonly stop agents. A site can pass and still confuse a particular agent, or be flagged
+  for something a particular agent copes with.
+- It runs a headless browser that says what it is. Sites that turn automated browsers away are reported as such,
+  not worked around.
+- Most fixes also help screen-reader users, but SidCheck isn't a full accessibility audit.
+
 ## Development
 
 ```
@@ -95,4 +111,5 @@ check that SidCheck flags each broken one for the right reason and finds nothing
 
 ## License
 
-MIT. Made by [SidEra Labs](https://sidera-labs-hq.github.io).
+MIT. Made by [SidEra Labs](https://sidera-labs-hq.github.io/), an independent lab making open-source tools that are
+useful with or without AI. More on the [SidCheck page](https://sidera-labs-hq.github.io/projects/sidcheck/).
