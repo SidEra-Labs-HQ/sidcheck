@@ -24,16 +24,23 @@ def free_port():
 
 def start_demo(port):
     """Start the demo site and wait until it answers (slow CI machines can take several seconds)."""
-    server = subprocess.Popen([sys.executable, os.path.join(HERE, "demo_site.py"), str(port)])
+    server = subprocess.Popen([sys.executable, os.path.join(HERE, "demo_site.py"), str(port)],
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     deadline = time.time() + 30
+    last = None
     while time.time() < deadline:
+        if server.poll() is not None:
+            break
         try:
             socket.create_connection(("127.0.0.1", port), 0.5).close()
             return server
-        except OSError:
+        except OSError as e:
+            last = e
             time.sleep(0.2)
     server.kill()
-    raise RuntimeError("the demo site didn't start")
+    out = server.communicate()[0]
+    raise RuntimeError(f"the demo site didn't start on port {port}: exit={server.returncode} "
+                       f"last error={last!r} output={out[-2000:]!r}")
 
 
 class DemoSite(unittest.TestCase):
