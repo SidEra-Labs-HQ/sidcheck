@@ -11,13 +11,35 @@ from .scan import scan
 MARK = {"blocker": "BLOCKER", "warning": "warning", "info": "info"}
 
 
+def enable_color():
+    """Colours only on a real terminal, never when NO_COLOR is set. Windows consoles need VT mode switched on."""
+    if not sys.stdout.isatty() or os.environ.get("NO_COLOR") is not None:
+        return False
+    if os.name == "nt":
+        try:
+            import ctypes
+            k = ctypes.windll.kernel32
+            h = k.GetStdHandle(-11)
+            mode = ctypes.c_uint32()
+            if not k.GetConsoleMode(h, ctypes.byref(mode)) or not k.SetConsoleMode(h, mode.value | 0x0004):
+                return False
+        except Exception:
+            return False
+    return True
+
+
+USE_COLOR = False
+
+
 def color(s, code):
-    return f"\033[{code}m{s}\033[0m" if sys.stdout.isatty() and os.environ.get("NO_COLOR") is None else s
+    return f"\033[{code}m{s}\033[0m" if USE_COLOR else s
 
 
 def text_report(r, show_view=False):
     out = [f"\nSidCheck {__version__}: {r['start']}", f"Pages read: {len(r['pages'])}"]
     s = r["score"]
+    if s is None:
+        return "\n".join(out + [color(r["note"], "31")]) + "\n"
     out.append(color(f"Agent-ready score: {s}/100", "32" if s >= 85 else "33" if s >= 60 else "31"))
     out.append(r["note"])
     if not r["findings"]:
@@ -50,6 +72,9 @@ def html_report(r):
         + "</ul></details>" for pg in r["pages"]
     )
     s = r["score"]
+    if s is None:
+        return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>SidCheck: {esc(r["start"])}</title>'
+                f'</head><body><h1>SidCheck</h1><p>{esc(r["note"])}</p></body></html>')
     ring = "#2e7d32" if s >= 85 else "#a15c00" if s >= 60 else "#b3261e"
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>SidCheck: {esc(r['start'])}</title><style>
@@ -75,6 +100,12 @@ def main(argv=None):
     ap.add_argument("--fail-under", type=int, metavar="SCORE", help="exit with an error if the score is lower (for CI)")
     ap.add_argument("--version", action="version", version=f"sidcheck {__version__}")
     a = ap.parse_args(argv)
+    if a.pages < 1:
+        ap.error("--pages must be at least 1")
+    if a.fail_under is not None and not 0 <= a.fail_under <= 100:
+        ap.error("--fail-under must be between 0 and 100")
+    global USE_COLOR
+    USE_COLOR = enable_color()
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
@@ -82,7 +113,11 @@ def main(argv=None):
     def progress(pg):
         print(f"  read {pg['url']}", file=sys.stderr)
 
-    r = scan(a.url, max_pages=a.pages, on_page=progress)
+    try:
+        r = scan(a.url, max_pages=a.pages, on_page=progress)
+    except KeyboardInterrupt:
+        print("\nStopped.", file=sys.stderr)
+        sys.exit(130)
     sys.stdout.write(text_report(r, a.view))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
@@ -91,6 +126,8 @@ def main(argv=None):
         with open(a.html, "w", encoding="utf-8") as fh:
             fh.write(html_report(r))
         print(f"Report: {os.path.abspath(a.html)}")
+    if r["score"] is None:
+        sys.exit(2)          # couldn't load the site
     if a.fail_under is not None and r["score"] < a.fail_under:
         sys.exit(1)
 

@@ -52,6 +52,9 @@ sidcheck example.com --pages 25           # read more pages (default 12)
 sidcheck example.com --fail-under 80      # exit with an error below this score, for CI
 ```
 
+Exit codes: `0` checked, `1` score below `--fail-under`, `2` the site couldn't be loaded (or bad options),
+`130` stopped with Ctrl+C.
+
 ## Studies: many sites at once
 
 ```
@@ -65,7 +68,12 @@ SidCheck reads each one politely (it skips pages robots.txt closes to crawlers, 
 - `summary.md`: the headline numbers and a table of what gets in the way. It names no sites, so you can publish it.
 - `results.csv`: one row per site, for you.
 
-If a run stops, run the same command again: finished sites are kept.
+If a run stops, run the same command again: finished sites are kept. Add `--retry-failed` to try sites that failed
+last time.
+
+To build a list, `python tools/build_sites.py` picks 100 independent businesses of 10 kinds in 9 UK and US cities
+from OpenStreetMap, leaving out chains, booking platforms, social media pages and public bodies. Map data
+© OpenStreetMap contributors, ODbL.
 
 ## How it works
 

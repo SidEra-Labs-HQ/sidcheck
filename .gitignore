@@ -5,3 +5,4 @@ dist/
 build/
 sidcheck-report*/
 tests/bookings.jsonl
+study/

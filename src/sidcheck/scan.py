@@ -1,6 +1,8 @@
 """Crawl a site the way an AI agent reads it, and collect what would stop one."""
 import re
 import time
+import urllib.error
+import urllib.request
 import urllib.robotparser
 from importlib.resources import files
 from urllib.parse import urldefrag, urljoin, urlparse
@@ -18,11 +20,21 @@ def same_site(a, b):
     return strip(urlparse(a).hostname) == strip(urlparse(b).hostname)
 
 
-def read_robots(start):
-    root = f"{urlparse(start).scheme}://{urlparse(start).netloc}"
-    rp = urllib.robotparser.RobotFileParser(root + "/robots.txt")
+def read_robots(start, timeout=10):
+    """robots.txt for the site, read with a time limit. None if there isn't one or it can't be read."""
+    u = urlparse(start)
+    if u.scheme not in ("http", "https"):
+        return None
+    rp = urllib.robotparser.RobotFileParser(f"{u.scheme}://{u.netloc}/robots.txt")
     try:
-        rp.read()
+        req = urllib.request.Request(rp.url, headers={"User-Agent": "SidCheck"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            rp.parse(r.read(512_000).decode("utf-8", "replace").splitlines())
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):        # same rule as Python's robotparser: a locked robots.txt closes the site
+            rp.disallow_all = True
+        else:
+            return None
     except Exception:
         return None
     return rp
@@ -55,6 +67,7 @@ def scan(start, max_pages=12, timeout_ms=20000, on_page=None, polite=False, dela
         # SidCheck says who it is (headless Chrome, unchanged) and never tries to get around bot protection.
         ctx = browser.new_context(viewport={"width": 1280, "height": 900}, locale="en-GB")
         tab = ctx.new_page()
+        site = start
         while queue and len(pages) < max_pages:
             # Pages reached from a book/buy/contact link go first: that's the path an agent would take.
             queue.sort(key=lambda q: 0 if q[1] and ACTION.search(q[1]) else 1)
@@ -77,6 +90,10 @@ def scan(start, max_pages=12, timeout_ms=20000, on_page=None, polite=False, dela
                               "elements": [], "actions": [], "title": "", "text": ""})
                 continue
             data.update(url=tab.url, via=via, status=status)
+            if not pages:
+                site = tab.url      # follow a redirect to another domain, like brand.com -> brand.co.uk
+                if not same_site(site, start):
+                    rp = read_robots(site)
             if status >= 400:
                 data["findings"].insert(0, {"id": "refused", "severity": "blocker", "element": url,
                     "detail": f"The site answered {status} to SidCheck's automated browser, so SidCheck stopped there. "
@@ -94,11 +111,12 @@ def scan(start, max_pages=12, timeout_ms=20000, on_page=None, polite=False, dela
                 if not h or SKIP.search(h):
                     continue
                 h = urldefrag(urljoin(tab.url, h))[0]
-                if same_site(h, start) and h not in seen:
+                if same_site(h, site) and h not in seen:
                     seen.add(h)
                     queue.append((h, el["name"]))
         browser.close()
-    r = summarize(start, pages, robots_findings(start, rp))
+    r = summarize(start, pages, robots_findings(site, rp))
+    r["site"] = site
     r["skipped_by_robots"] = skipped
     return r
 
@@ -139,6 +157,8 @@ def summarize(start, pages, extra):
     else:
         note = f"Agents can reach: {', '.join(sorted({pg['via'] for pg in task_pages})[:6])}."
     first = pages[0] if pages else {}
+    if not pages or first.get("error"):
+        score, note = None, f"SidCheck couldn't load {start}: {first.get('error') or 'robots.txt closes it to crawlers'}"
     return {"start": start, "score": score, "note": note, "actions": actions, "findings": findings,
             "start_status": first.get("status", 0), "start_error": first.get("error"),
             "task_reached": bool(task_pages),

@@ -11,11 +11,13 @@ The summary names no sites: it's meant for publishing. results.csv, which does, 
 """
 import argparse
 import csv
+import hashlib
 import json
 import os
 import re
 import statistics
 import subprocess
+import signal
 import sys
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -50,21 +52,43 @@ def read_sites(path):
 
 
 def slug(url):
-    return re.sub(r"[^a-z0-9]+", "-", url.lower().split("://", 1)[-1]).strip("-")[:80]
+    """A file name for the site: readable, and unique even when two long addresses start the same way."""
+    name = re.sub(r"[^a-z0-9]+", "-", url.lower().split("://", 1)[-1]).strip("-")[:60]
+    return f"{name}-{hashlib.sha1(url.encode()).hexdigest()[:8]}"
 
 
-def run_one(url, category, out_dir, pages, delay, timeout):
+def kill_tree(proc):
+    """Stop a scan and the browser it started, not just the Python process."""
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
+    except Exception:
+        proc.kill()
+
+
+def run_one(url, category, out_dir, pages, delay, timeout, retry_failed=False):
     path = os.path.join(out_dir, "sites", slug(url) + ".json")
     if os.path.exists(path):
-        return url, "kept"
+        if not retry_failed:
+            return url, "kept"
+        with open(path, encoding="utf-8") as fh:
+            if not json.load(fh).get("failed"):
+                return url, "kept"
     cmd = [sys.executable, "-m", "sidcheck.study", "--one", url, "--file", path, "--category", category,
            "--pages", str(pages), "--delay", str(delay)]
+    extra = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                            encoding="utf-8", errors="replace", **extra)
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-        if p.returncode == 0:
+        _, stderr = proc.communicate(timeout=timeout)
+        if proc.returncode == 0:
             return url, "done"
-        err = (p.stderr.strip().splitlines() or ["failed"])[-1]
+        err = (stderr.strip().splitlines() or ["failed"])[-1]
     except subprocess.TimeoutExpired:
+        kill_tree(proc)
+        proc.communicate()
         err = f"took longer than {timeout}s"
     with open(path, "w", encoding="utf-8") as fh:
         json.dump({"start": url, "category": category, "failed": err}, fh)
@@ -99,7 +123,7 @@ def summarize(out_dir, listed):
             results.append(r)
 
     def kind(r):
-        if r.get("failed") or (r.get("start_status", 0) == 0 and r.get("start_error")):
+        if r.get("failed") or r.get("score") is None and not r.get("start_status", 0) >= 400:
             return "failed"
         if r.get("start_status", 0) >= 400:
             return "refused"
@@ -197,6 +221,7 @@ def main(argv=None):
     ap.add_argument("--workers", type=int, default=3, help="sites scanned at once (default 3)")
     ap.add_argument("--timeout", type=int, default=180, help="seconds before giving up on a site (default 180)")
     ap.add_argument("--summary-only", action="store_true", help="don't scan, just rebuild the summary")
+    ap.add_argument("--retry-failed", action="store_true", help="scan sites that failed last time again")
     ap.add_argument("--one", help=argparse.SUPPRESS)
     ap.add_argument("--file", help=argparse.SUPPRESS)
     ap.add_argument("--category", default="other", help=argparse.SUPPRESS)
@@ -205,19 +230,29 @@ def main(argv=None):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
 
+    if a.workers < 1 or a.pages < 1 or a.timeout < 10 or a.delay < 0:
+        ap.error("--workers and --pages must be at least 1, --timeout at least 10, --delay not negative")
     if a.one:
         return one(a.one, a.file, a.category, a.pages, a.delay)
     if not a.sites:
         ap.error("give the file with the list of sites")
+    if not os.path.isfile(a.sites):
+        ap.error(f"can't find {a.sites}")
     listed = read_sites(a.sites)
     os.makedirs(os.path.join(a.out, "sites"), exist_ok=True)
     if not a.summary_only:
         print(f"Scanning {len(listed)} sites, {a.workers} at a time.")
-        with ThreadPoolExecutor(a.workers) as pool:
-            jobs = [pool.submit(run_one, u, c, a.out, a.pages, a.delay, a.timeout) for u, c in listed]
+        pool = ThreadPoolExecutor(a.workers)
+        try:
+            jobs = [pool.submit(run_one, u, c, a.out, a.pages, a.delay, a.timeout, a.retry_failed) for u, c in listed]
             for i, job in enumerate(as_completed(jobs), 1):
                 url, state = job.result()
-                print(f"  [{i}/{len(listed)}] {url}: {state}")
+                print(f"  [{i}/{len(listed)}] {url}: {state}", flush=True)
+        except KeyboardInterrupt:
+            pool.shutdown(wait=False, cancel_futures=True)
+            print("\nStopped. Finished sites are saved: run the same command to carry on.", file=sys.stderr)
+            sys.exit(130)
+        pool.shutdown()
     s = summarize(a.out, listed)
     print(f"\n{s['finished']} of {s['listed']} sites done. {s['with_blocker']} of {s['answered']} that answered have a blocker.")
     print(f"Summary: {os.path.abspath(os.path.join(a.out, 'summary.md'))}")

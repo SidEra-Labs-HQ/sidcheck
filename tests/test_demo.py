@@ -120,5 +120,52 @@ class Study(unittest.TestCase):
             server.wait()
 
 
+class Cli(unittest.TestCase):
+    """The command people actually run: exit codes and report files."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.port = free_port()
+        cls.server = subprocess.Popen([sys.executable, os.path.join(HERE, "demo_site.py"), str(cls.port)])
+        time.sleep(1.5)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.terminate()
+        cls.server.wait()
+
+    def run_cli(self, *args):
+        return subprocess.run([sys.executable, "-m", "sidcheck", *args], capture_output=True, text=True,
+                              encoding="utf-8", timeout=180)
+
+    def test_fail_under_and_html(self):
+        import tempfile
+        html_file = os.path.join(tempfile.mkdtemp(), "r.html")
+        base = f"http://127.0.0.1:{self.port}"
+        bad = self.run_cli(f"{base}/overlay/", "--pages", "3", "--fail-under", "80", "--html", html_file)
+        self.assertEqual(bad.returncode, 1, bad.stderr)
+        with open(html_file, encoding="utf-8") as fh:
+            self.assertIn("75/100", fh.read())
+        good = self.run_cli(f"{base}/works/", "--pages", "3", "--fail-under", "80")
+        self.assertEqual(good.returncode, 0, good.stderr)
+
+    def test_site_that_wont_load(self):
+        r = self.run_cli(f"http://127.0.0.1:{free_port()}/", "--pages", "2")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("couldn't load", r.stdout)
+        self.assertNotIn("score", r.stdout.lower())
+
+    def test_bad_arguments(self):
+        self.assertEqual(self.run_cli("example.com", "--pages", "0").returncode, 2)
+
+
+class Names(unittest.TestCase):
+    def test_long_addresses_get_their_own_files(self):
+        from sidcheck.study import slug
+        a = "https://example.com/" + "x" * 100 + "/a"
+        b = "https://example.com/" + "x" * 100 + "/b"
+        self.assertNotEqual(slug(a), slug(b))
+
+
 if __name__ == "__main__":
     unittest.main()
