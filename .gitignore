@@ -1,0 +1,7 @@
+__pycache__/
+*.egg-info/
+.venv/
+dist/
+build/
+sidcheck-report*/
+tests/bookings.jsonl

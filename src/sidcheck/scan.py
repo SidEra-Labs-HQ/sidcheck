@@ -1,0 +1,126 @@
+"""Crawl a site the way an AI agent reads it, and collect what would stop one."""
+import re
+import urllib.robotparser
+from importlib.resources import files
+from urllib.parse import urldefrag, urljoin, urlparse
+
+PAGE_JS = files("sidcheck").joinpath("page.js").read_text(encoding="utf-8")
+ACTION = re.compile(r"\b(book(ing)?|appointments?|reserv(e|ation|ations)|schedul(e|ing)|buy|order|add to (cart|bag|basket)|checkout|check out|cart|basket|contact|enquir(e|y|ies)|inquir(e|y|ies)|quote|sign ?up|register|subscribe|donate|apply|get started|request)\b", re.I)
+SKIP = re.compile(r"\.(pdf|zip|jpe?g|png|gif|svg|webp|mp4|mp3|docx?|xlsx?)$|^(mailto|tel|javascript):", re.I)
+# Agents that fetch pages for a person, or for AI search answers. Training crawlers (GPTBot, ClaudeBot,
+# Google-Extended, CCBot) are left out on purpose: blocking them doesn't stop assistants acting for customers.
+AGENTS = ["ChatGPT-User", "OAI-SearchBot", "Claude-User", "Claude-SearchBot", "Perplexity-User", "PerplexityBot"]
+
+
+def same_site(a, b):
+    strip = lambda h: (h or "").lower().removeprefix("www.")
+    return strip(urlparse(a).hostname) == strip(urlparse(b).hostname)
+
+
+def robots_findings(start):
+    """Which AI agents robots.txt turns away from the start page."""
+    root = f"{urlparse(start).scheme}://{urlparse(start).netloc}"
+    rp = urllib.robotparser.RobotFileParser(root + "/robots.txt")
+    try:
+        rp.read()
+    except Exception:
+        return []
+    blocked = [a for a in AGENTS if not rp.can_fetch(a, start)]
+    if not blocked:
+        return []
+    return [{"id": "robots", "severity": "warning", "element": "/robots.txt",
+             "detail": f"robots.txt tells these AI assistants and AI search agents to stay away: {', '.join(blocked)}. "
+                       f"Assistants that respect it may not open your pages when a customer asks them to. If you only "
+                       f"meant to stop AI training, block only the training crawlers (GPTBot, ClaudeBot, Google-Extended).",
+             "pages": ["/robots.txt"]}]
+
+
+def scan(start, max_pages=12, timeout_ms=20000, on_page=None):
+    from playwright.sync_api import sync_playwright, Error as PWError
+
+    if not urlparse(start).scheme:
+        start = "https://" + start
+    pages, queue, seen = [], [(start, None)], {urldefrag(start)[0]}
+    with sync_playwright() as p:
+        browser = launch(p)
+        # SidCheck says who it is (headless Chrome, unchanged) and never tries to get around bot protection.
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900}, locale="en-GB")
+        tab = ctx.new_page()
+        while queue and len(pages) < max_pages:
+            # Pages reached from a book/buy/contact link go first: that's the path an agent would take.
+            queue.sort(key=lambda q: 0 if q[1] and ACTION.search(q[1]) else 1)
+            url, via = queue.pop(0)
+            try:
+                resp = tab.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+                try:
+                    tab.wait_for_load_state("networkidle", timeout=4000)
+                except PWError:
+                    pass
+                status = resp.status if resp else 0
+                data = tab.evaluate(PAGE_JS)
+            except PWError as e:
+                pages.append({"url": url, "via": via, "status": 0, "error": str(e).splitlines()[0], "findings": [],
+                              "elements": [], "actions": [], "title": "", "text": ""})
+                continue
+            data.update(url=tab.url, via=via, status=status)
+            if status >= 400:
+                data["findings"].insert(0, {"id": "refused", "severity": "blocker", "element": url,
+                    "detail": f"The site answered {status} to SidCheck's automated browser, so SidCheck stopped there. "
+                              f"Bot protection may be turning away AI agents along with spam bots. If you want "
+                              f"assistants to use your site, check your firewall or CDN bot settings."})
+            on_task_path = bool(via and ACTION.search(via))
+            for f in data["findings"]:
+                if f["id"] == "sign-in" and f["severity"] == "warning" and on_task_path:
+                    f["severity"] = "blocker"
+            pages.append(data)
+            if on_page:
+                on_page(data)
+            for el in data["elements"]:
+                h = el.get("href")
+                if not h or SKIP.search(h):
+                    continue
+                h = urldefrag(urljoin(tab.url, h))[0]
+                if same_site(h, start) and h not in seen:
+                    seen.add(h)
+                    queue.append((h, el["name"]))
+        browser.close()
+    return summarize(start, pages, robots_findings(start))
+
+
+def launch(p):
+    """Use Playwright's Chromium if it's installed, otherwise the Chrome or Edge already on this computer."""
+    errors = []
+    for kw in ({}, {"channel": "chrome"}, {"channel": "msedge"}):
+        try:
+            return p.chromium.launch(headless=True, **kw)
+        except Exception as e:
+            errors.append(str(e).splitlines()[0])
+    raise SystemExit("SidCheck needs a browser. Run:  python -m playwright install chromium\n" + "\n".join(errors))
+
+
+def summarize(start, pages, extra):
+    grouped = {}
+    for pg in pages:
+        path = urlparse(pg["url"]).path or "/"
+        for f in pg["findings"]:
+            key = (f["id"], f["element"], f["detail"])
+            g = grouped.setdefault(key, {**f, "pages": []})
+            if path not in g["pages"]:
+                g["pages"].append(path)
+    findings = list(grouped.values()) + extra
+    order = {"blocker": 0, "warning": 1, "info": 2}
+    findings.sort(key=lambda f: (order[f["severity"]], f["id"]))
+
+    actions = sorted({a for pg in pages for a in pg["actions"]})
+    task_pages = [pg for pg in pages if pg.get("via") and ACTION.search(pg["via"])]
+    blockers = [f for f in findings if f["severity"] == "blocker"]
+    warnings = [f for f in findings if f["severity"] == "warning"]
+    score = max(0, 100 - 25 * len(blockers) - min(30, 5 * len(warnings)))
+    if not task_pages and not any(f["id"] == "not-a-button" and f["severity"] == "blocker" for f in findings):
+        note = "SidCheck found no book, buy or contact link an agent could follow from the pages it read."
+    elif not task_pages:
+        note = "The main action on this site can't be reached by following links or buttons."
+    else:
+        note = f"Agents can reach: {', '.join(sorted({pg['via'] for pg in task_pages})[:6])}."
+    return {"start": start, "score": score, "note": note, "actions": actions, "findings": findings,
+            "pages": [{k: pg.get(k) for k in ("url", "title", "status", "via", "error", "elements", "text")} for pg in pages]}

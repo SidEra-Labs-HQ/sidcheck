@@ -1,0 +1,75 @@
+# SidCheck
+
+**Can AI assistants book, buy and contact on your website?**
+
+More people now ask an AI assistant to do things for them: "book me a dentist on Tuesday", "order this", "ask the
+plumber for a quote". The assistant opens the business's website and tries. If the site confuses it, it gives up
+quietly and picks someone else. The owner never finds out.
+
+SidCheck reads your site the way AI agents do and tells you, in plain words, what would stop one and how to fix it.
+It's free, open source, and needs no AI model or API key.
+
+```
+pip install sidcheck
+python -m playwright install chromium
+sidcheck yourclinic.com
+```
+
+```
+Agent-ready score: 75/100
+The main action on this site can't be reached by following links or buttons.
+
+BLOCKER  <div class="cta"> "Book an appointment"   (on /)
+  "Book an appointment" looks clickable but it's a <div>, not a link or button. Agents that read the page
+  structure can't find or press it. Use <a href> or <button>.
+```
+
+## What it checks
+
+| Problem | Why it stops agents |
+|---|---|
+| Buttons that aren't buttons | A `<div>` with a click handler looks like a button to people, but agents reading the page structure can't see or press it. |
+| Form fields with no label | A grey hint like "Jane Doe" isn't a label. Agents have to guess what each field wants. |
+| Buttons and links with no name | An icon-only button is an unnamed button to an agent (and to a screen reader). |
+| Links that go nowhere | `href="#"` or `javascript:` links can't be followed. |
+| Pop-ups covering the page | A cookie wall that covers everything, with a button that just says "OK", traps agents. |
+| Sign-in walls | Booking or checkout that needs an account, with no guest option, stops agents acting for new customers. |
+| CAPTCHAs | Agents can't (and shouldn't) solve them. |
+| Bot protection | Some firewalls turn away AI agents along with spam bots. |
+| robots.txt | Telling assistants like ChatGPT-User or Claude-User to stay away, often by accident when the aim was to stop AI training. |
+
+SidCheck follows your book, buy and contact links first, because that's the path an agent takes.
+
+Most of these fixes also make your site work better with screen readers.
+
+## Options
+
+```
+sidcheck example.com --html report.html   # a report page you can open or share
+sidcheck example.com --view               # print the list of things an agent can click or fill on each page
+sidcheck example.com --json results.json  # full results
+sidcheck example.com --pages 25           # read more pages (default 12)
+sidcheck example.com --fail-under 80      # exit with an error below this score, for CI
+```
+
+## How it works
+
+SidCheck opens your pages in a headless browser and builds the same view most AI agents use: the list of things
+on the page you can click or fill, each with its name. Then it looks for what's missing, unnamed or in the way.
+It only reads pages. It never fills in or submits forms, and it doesn't try to get around bot protection: if your
+site turns it away, it says so.
+
+## Development
+
+```
+python -m venv .venv
+.venv/Scripts/pip install -e .        # .venv/bin/pip on macOS and Linux
+python -m unittest discover tests
+```
+
+`tests/demo_site.py` is a small clinic booking site with one working version and four broken ones. The tests
+check that SidCheck flags each broken one for the right reason and finds nothing wrong with the working one.
+
+## License
+
+MIT. Made by [SidEra Labs](https://sidera-labs-hq.github.io).

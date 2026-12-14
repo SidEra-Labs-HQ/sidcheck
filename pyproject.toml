@@ -1,0 +1,30 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "sidcheck"
+version = "0.1.0"
+description = "Can AI agents book, buy and contact on your website? SidCheck shows your site the way agents see it and tells you what to fix."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [{ name = "SidEra Labs" }]
+keywords = ["ai-agents", "accessibility", "agent-readiness", "seo", "playwright", "a11y"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Environment :: Console",
+  "Topic :: Internet :: WWW/HTTP :: Site Management",
+  "Topic :: Software Development :: Testing",
+]
+dependencies = ["playwright>=1.40"]
+
+[project.urls]
+Homepage = "https://github.com/SidEra-Labs-HQ/sidcheck"
+
+[project.scripts]
+sidcheck = "sidcheck.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sidcheck"]
