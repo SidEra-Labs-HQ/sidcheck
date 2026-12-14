@@ -56,7 +56,9 @@ NOT_OWN_SITE = ("facebook.", "instagram.", "twitter.", "x.com", "linkedin.", "ti
 # Public bodies: gov, nhs, edu and military addresses, including names like denvergov.org or nhsggc.org.uk.
 PUBLIC = re.compile(r"(^|\.)(nhs[a-z]*|[a-z]*gov)\.|\.(gov|edu|mil)(\.[a-z]{2})?$")
 # Addresses like /locations/denver or /branches/leeds belong to businesses with many sites.
-CHAIN_PATH = re.compile(r"/(locations?|branch(es)?|studios?|clinics|practices|stores|salons)/", re.I)
+# So do addresses that name one city among several, like /contact-us/glasgow or /our-practices/glasgow.
+CHAIN_PATH = re.compile(r"/([a-z]+-)?(locations?|branch(es)?|studios?|clinics|practices|stores|salons)/|"
+                        r"/contact(-us)?/[a-z-]+", re.I)
 
 
 def fetch(city, bbox):
