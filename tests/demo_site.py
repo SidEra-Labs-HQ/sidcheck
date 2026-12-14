@@ -5,6 +5,7 @@
   unlabeled  the form fields have no labels, only a nearby icon and a grey hint that disappears on typing
   overlay    a cookie banner covers the page until it's dismissed, and its button says only "OK"
   login      booking needs an account; there's no guest option
+  /blocked/  answers 403, like bot protection turning a browser away
 
 Every confirmed booking is appended to bookings.jsonl. The judge reads that file, never the agent's word.
 """
@@ -88,6 +89,7 @@ class H(BaseHTTPRequestHandler):
         return v, (parts[1] if len(parts) > 1 else ""), self.headers.get("Cookie", "")
     def do_GET(self):
         v, p, ck = self.route()
+        if self.path.startswith("/blocked/"): return self.send("<h1>Access denied</h1>", 403)
         if not v: return self.send("<ul>" + "".join(f'<li><a href="/{x}/">{x}</a></li>' for x in VARIANTS) + "</ul>")
         if p == "": return self.send(home(v, ck))
         if p == "about": return self.send(page(v, "About", "<h1>About us</h1><p>Three GPs, one nurse.</p>"))

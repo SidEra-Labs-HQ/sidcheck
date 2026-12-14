@@ -1,5 +1,6 @@
 """Crawl a site the way an AI agent reads it, and collect what would stop one."""
 import re
+import time
 import urllib.robotparser
 from importlib.resources import files
 from urllib.parse import urldefrag, urljoin, urlparse
@@ -17,13 +18,19 @@ def same_site(a, b):
     return strip(urlparse(a).hostname) == strip(urlparse(b).hostname)
 
 
-def robots_findings(start):
-    """Which AI agents robots.txt turns away from the start page."""
+def read_robots(start):
     root = f"{urlparse(start).scheme}://{urlparse(start).netloc}"
     rp = urllib.robotparser.RobotFileParser(root + "/robots.txt")
     try:
         rp.read()
     except Exception:
+        return None
+    return rp
+
+
+def robots_findings(start, rp):
+    """Which AI agents robots.txt turns away from the start page."""
+    if rp is None:
         return []
     blocked = [a for a in AGENTS if not rp.can_fetch(a, start)]
     if not blocked:
@@ -35,12 +42,14 @@ def robots_findings(start):
              "pages": ["/robots.txt"]}]
 
 
-def scan(start, max_pages=12, timeout_ms=20000, on_page=None):
+def scan(start, max_pages=12, timeout_ms=20000, on_page=None, polite=False, delay=0.0):
+    """Read up to max_pages pages. polite=True skips pages robots.txt closes to all crawlers ("*")."""
     from playwright.sync_api import sync_playwright, Error as PWError
 
     if not urlparse(start).scheme:
         start = "https://" + start
     pages, queue, seen = [], [(start, None)], {urldefrag(start)[0]}
+    rp, skipped = read_robots(start), []
     with sync_playwright() as p:
         browser = launch(p)
         # SidCheck says who it is (headless Chrome, unchanged) and never tries to get around bot protection.
@@ -50,6 +59,11 @@ def scan(start, max_pages=12, timeout_ms=20000, on_page=None):
             # Pages reached from a book/buy/contact link go first: that's the path an agent would take.
             queue.sort(key=lambda q: 0 if q[1] and ACTION.search(q[1]) else 1)
             url, via = queue.pop(0)
+            if polite and rp is not None and not rp.can_fetch("SidCheck", url):
+                skipped.append(url)
+                continue
+            if pages and delay:
+                time.sleep(delay)
             try:
                 resp = tab.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
                 try:
@@ -84,7 +98,9 @@ def scan(start, max_pages=12, timeout_ms=20000, on_page=None):
                     seen.add(h)
                     queue.append((h, el["name"]))
         browser.close()
-    return summarize(start, pages, robots_findings(start))
+    r = summarize(start, pages, robots_findings(start, rp))
+    r["skipped_by_robots"] = skipped
+    return r
 
 
 def launch(p):
@@ -122,5 +138,8 @@ def summarize(start, pages, extra):
         note = "The main action on this site can't be reached by following links or buttons."
     else:
         note = f"Agents can reach: {', '.join(sorted({pg['via'] for pg in task_pages})[:6])}."
+    first = pages[0] if pages else {}
     return {"start": start, "score": score, "note": note, "actions": actions, "findings": findings,
+            "start_status": first.get("status", 0), "start_error": first.get("error"),
+            "task_reached": bool(task_pages),
             "pages": [{k: pg.get(k) for k in ("url", "title", "status", "via", "error", "elements", "text")} for pg in pages]}

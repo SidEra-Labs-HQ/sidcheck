@@ -85,5 +85,40 @@ class Patterns(unittest.TestCase):
         self.assertEqual(r["actions"], [])
 
 
+class Study(unittest.TestCase):
+    def test_study(self):
+        import json, tempfile
+        from sidcheck.study import main as study
+        port = free_port()
+        server = subprocess.Popen([sys.executable, os.path.join(HERE, "demo_site.py"), str(port)])
+        try:
+            time.sleep(1.5)
+            out = tempfile.mkdtemp()
+            sites = os.path.join(out, "sites.csv")
+            base = f"http://127.0.0.1:{port}"
+            with open(sites, "w") as fh:
+                fh.write("url,category\n")
+                for v in ("works", "divbutton", "unlabeled", "overlay", "login"):
+                    fh.write(f"{base}/{v}/,clinic\n")
+                fh.write(f"{base}/blocked/,shop\n")
+                fh.write(f"http://127.0.0.1:{free_port()}/,shop\n")      # nothing listening
+            study([sites, "--out", out, "--pages", "4", "--delay", "0", "--workers", "3"])
+            with open(os.path.join(out, "summary.json")) as fh:
+                s = json.load(fh)
+            self.assertEqual((s["listed"], s["scanned"], s["refused"], s["failed"]), (7, 5, 1, 1))
+            # divbutton, overlay and login block; blocked/ is turned away, which also counts
+            self.assertEqual(s["with_blocker"], 4)
+            self.assertEqual(s["findings"]["refused"]["sites"], 1)
+            self.assertEqual(s["task_reached"], 4)
+            with open(os.path.join(out, "summary.md"), encoding="utf-8") as fh:
+                md = fh.read()
+            self.assertNotIn("127.0.0.1", md)                                # the summary names no sites
+            # A second run keeps finished sites instead of scanning them again.
+            study([sites, "--out", out, "--pages", "4", "--delay", "0"])
+        finally:
+            server.terminate()
+            server.wait()
+
+
 if __name__ == "__main__":
     unittest.main()

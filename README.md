@@ -52,6 +52,21 @@ sidcheck example.com --pages 25           # read more pages (default 12)
 sidcheck example.com --fail-under 80      # exit with an error below this score, for CI
 ```
 
+## Studies: many sites at once
+
+```
+sidcheck-study sites.csv --out study/
+```
+
+`sites.csv` lists one site per line, optionally with a kind of business: `https://example-dental.com,dentist`.
+SidCheck reads each one politely (it skips pages robots.txt closes to crawlers, waits 2 seconds between pages, reads
+6 pages per site, three sites at a time) and writes:
+
+- `summary.md`: the headline numbers and a table of what gets in the way. It names no sites, so you can publish it.
+- `results.csv`: one row per site, for you.
+
+If a run stops, run the same command again: finished sites are kept.
+
 ## How it works
 
 SidCheck opens your pages in a headless browser and builds the same view most AI agents use: the list of things

@@ -25,6 +25,7 @@ Homepage = "https://github.com/SidEra-Labs-HQ/sidcheck"
 
 [project.scripts]
 sidcheck = "sidcheck.cli:main"
+sidcheck-study = "sidcheck.study:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/sidcheck"]
