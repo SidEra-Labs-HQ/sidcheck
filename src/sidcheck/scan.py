@@ -8,6 +8,7 @@ from importlib.resources import files
 from urllib.parse import urldefrag, urljoin, urlparse
 
 PAGE_JS = files("sidcheck").joinpath("page.js").read_text(encoding="utf-8")
+ACCOUNT = re.compile(r"\b(log ?in|sign ?in|my account|account|register|sign ?up)\b", re.I)
 ACTION = re.compile(r"\b(book(ing)?|appointments?|reserv(e|ation|ations)|schedul(e|ing)|buy|order|add to (cart|bag|basket)|checkout|check out|cart|basket|contact|enquir(e|y|ies)|inquir(e|y|ies)|quote|sign ?up|register|subscribe|donate|apply|get started|request)\b", re.I)
 SKIP = re.compile(r"\.(pdf|zip|jpe?g|png|gif|svg|webp|mp4|mp3|docx?|xlsx?)$|^(mailto|tel|javascript):", re.I)
 # Agents that fetch pages for a person, or for AI search answers. Training crawlers (GPTBot, ClaudeBot,
@@ -113,7 +114,8 @@ def scan(start, max_pages=12, timeout_ms=20000, on_page=None, polite=False, dela
                               (" (not found)" if status in (404, 410) else "") +
                               ". Agents (and people) following it hit a dead end. Fix or remove the link."})
             for f in data["findings"]:
-                if f["id"] == "sign-in" and f["severity"] == "warning" and on_task_path:
+                # A sign-in page reached by a "Log in / Register" link was asked for: it's not in the way of a task.
+                if f["id"] == "sign-in" and f["severity"] == "warning" and on_task_path and not ACCOUNT.search(via or ""):
                     f["severity"] = "blocker"
             pages.append(data)
             if on_page:

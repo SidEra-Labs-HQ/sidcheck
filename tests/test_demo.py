@@ -111,6 +111,20 @@ class Patterns(unittest.TestCase):
         self.assertEqual(sev.get("not-a-button"), "warning")
         self.assertEqual(r["score"], 90)    # two warnings: the icon-only link and the FAQ heading
 
+    def test_more_patterns(self):
+        url = "file:///" + os.path.join(HERE, "patterns2.html").replace("\\", "/")
+        r = scan(url, max_pages=1)
+        sev = {}
+        for f in r["findings"]:
+            sev.setdefault(f["id"], set()).add(f["severity"])
+        # A fake "Book Online" next to a real booking link, and an accordion heading, are warnings, not blockers.
+        self.assertEqual(sev.get("not-a-button"), {"warning"})
+        # A CAPTCHA bound to the submit button is the invisible kind.
+        self.assertEqual(sev.get("captcha"), {"info"})
+        # A closed login dropdown isn't a sign-in wall.
+        self.assertNotIn("sign-in", sev)
+        self.assertFalse([f for f in r["findings"] if f["severity"] == "blocker"])
+
 
 class Study(unittest.TestCase):
     def test_study(self):

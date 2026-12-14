@@ -43,6 +43,12 @@
 
   // 1. Things that look clickable but aren't links or buttons.
   const SEMANTIC = 'a[href],button,input,select,textarea,label,summary,[role],[tabindex]';
+  // Words of the real, named links and buttons: a fake "Book online" doesn't block when a real "Book an appointment" link is there.
+  const realActions = [...document.querySelectorAll('a[href],button,[role=button],[role=link],input[type=submit]')]
+    .filter(visible).map(nameOf).filter(n => ACTION.test(n)).map(n => n.match(ACTION)[1].toLowerCase().slice(0, 4));
+  // A heading that opens a section below it (accordion or FAQ) rather than an action.
+  const opensSection = e => /faq|accordion|toggle|collaps|expand/i.test(String(e.className) + ' ' + String(e.parentElement && e.parentElement.className)) ||
+                            !!(e.nextElementSibling && !visible(e.nextElementSibling) && clean(e.nextElementSibling.textContent));
   for (const e of document.querySelectorAll('body *')) {
     if (!visible(e) || e.matches(SEMANTIC) || e.closest(SEMANTIC)) continue;
     const s = getComputedStyle(e);
@@ -50,8 +56,11 @@
     if (!looksClickable || !clean(e.innerText) || e.querySelector(SEMANTIC)) continue;
     const text = clean(e.innerText);
     const cta = ACTION.test(text) && text.length <= 40 && !text.includes('?') && !/^(how|what|when|where|why|can|do|does|is|are)\b/i.test(text);
-    add('not-a-button', cta ? 'blocker' : 'warning', describe(e),
-        `"${short(text, 40)}" looks clickable but it's a <${e.tagName.toLowerCase()}>, not a link or button. Agents that read the page structure can't find or press it. Use <a href> or <button>.`);
+    const section = opensSection(e);
+    const covered = cta && realActions.includes(text.match(ACTION)[1].toLowerCase().slice(0, 4));
+    add('not-a-button', cta && !section && !covered ? 'blocker' : 'warning', describe(e),
+        section ? `"${short(text, 40)}" opens a section, but it's a <${e.tagName.toLowerCase()}>, not a button. Agents that read the page structure can't open it, so what's inside stays hidden from them. Use <button aria-expanded> or <details>.`
+                : `"${short(text, 40)}" looks clickable but it's a <${e.tagName.toLowerCase()}>, not a link or button. Agents that read the page structure can't find or press it. Use <a href> or <button>.`);
   }
 
   // 2. Form fields with no label.
@@ -113,7 +122,8 @@
   const captchas = [...document.querySelectorAll('iframe[src*="recaptcha"],iframe[src*="hcaptcha"],iframe[src*="challenges.cloudflare.com"],' +
                                                  '.g-recaptcha,.h-captcha,.cf-turnstile,[data-sitekey]')];
   if (captchas.length) {
-    const invisible = c => /size[=-]invisible/.test(c.src || '') || !!c.closest('.grecaptcha-badge') ||
+    // A CAPTCHA bound to a button (class="g-recaptcha" on the submit button) is the invisible kind.
+    const invisible = c => /size[=-]invisible/.test(c.src || '') || !!c.closest('.grecaptcha-badge') || c.matches('button,input[type=submit],input[type=button]') ||
                            (c.getAttribute('data-size') || '') === 'invisible' || /invisible/i.test(String(c.className)) ||
                            !!(c.parentElement && /invisible/i.test(String(c.parentElement.className)));
     const shown = captchas.filter(c => !invisible(c));
@@ -127,7 +137,8 @@
   }
 
   // 7. Sign-in walls.
-  if (document.querySelector('input[type=password]')) {
+  // Only a password field people can see: a closed login dropdown in the header isn't a wall.
+  if ([...document.querySelectorAll('input[type=password]')].some(visible)) {
     const guest = [...document.querySelectorAll('a,button')].some(b => /guest|without (an )?account|continue as|no account/i.test(clean(b.innerText)));
     add('sign-in', guest ? 'info' : 'warning', location.pathname,
         guest ? `This page asks for a password, but offers a guest option. Good: agents acting for new customers can use it.`
