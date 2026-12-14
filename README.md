@@ -13,6 +13,9 @@ quietly and picks someone else. The owner never finds out.
 SidCheck reads your site the way AI agents do and tells you, in plain words, what would stop one and how to fix it.
 It's free, open source, and needs no AI model or API key.
 
+In a study of 100 small-business websites, 10% had a problem that would stop an AI assistant outright and 79% had
+buttons with no name. [Read the study](https://sidera-labs-hq.github.io/insights/can-ai-assistants-use-small-business-websites/).
+
 ```
 pip install sidcheck
 python -m playwright install chromium
